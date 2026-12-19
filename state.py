@@ -1,6 +1,6 @@
 from typing import Annotated, TypedDict
 from langgraph.graph.message import add_messages
-from lamgchin_core.messages import AnyMessage
+from langchain_core.messages import AnyMessage
 
 
 class AgenticGraphState(TypedDict):
@@ -11,7 +11,7 @@ class AgenticGraphState(TypedDict):
     chunks: list
     searches: int
     search_done: bool
-    coverage: dict  # covered, missing, next_query
+    coverage: dict 
     attempts: int
     answer: str
     critique: str

@@ -1,7 +1,7 @@
 import os
 from dotenv import load_dotenv
 from typing import Literal
-from langchain_core.tools import tools
+from langchain_core.tools import tool
 from langchain_ollama import OllamaEmbeddings
 from langchain_pinecone import PineconeVectorStore
 
@@ -15,9 +15,8 @@ embedding_model = OllamaEmbeddings(
 index_dimension = 768
 
 store = PineconeVectorStore(
-    index_name=os.environ["index_dimension = 768"],
+    index_name=os.environ["INDEX_NAME"],
     embedding=embedding_model,
-    dimension=index_dimension,
 )
 
 
