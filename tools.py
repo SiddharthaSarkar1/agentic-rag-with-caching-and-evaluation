@@ -4,12 +4,13 @@ from typing import Literal
 from langchain_core.tools import tool
 from langchain_ollama import OllamaEmbeddings
 from langchain_pinecone import PineconeVectorStore
+import cohere
 
 load_dotenv()
 
 embedding_model = OllamaEmbeddings(
     model="nomic-embed-text",
-    base_url=os.getenv('OLLAMA_BASE_URL'),
+    base_url=os.getenv("OLLAMA_BASE_URL"),
 )
 
 index_dimension = 768
@@ -19,6 +20,7 @@ store = PineconeVectorStore(
     embedding=embedding_model,
 )
 
+cohere_client = cohere.Client(os.environ["COHERE_API_KEY"])
 
 @tool
 def retrieve_relevant_document(
@@ -35,7 +37,17 @@ def retrieve_relevant_document(
     else:
         docs = store.similarity_search(query, k=5)
 
+    reranked = cohere_client.rerank(
+        model="rerank-v3.5",
+        query=query,
+        documents=[d.page_content for d in docs],
+        top_n=5,
+    )
+
     return [
-        {"blog_post": d.metadata.get("blog_post", ""), "text": d.page_content}
-        for d in docs
+        {
+            "blog_post": docs[result.index].metadata.get("blog_post", ""),
+            "text": docs[result.index].page_content,
+        }
+        for result in reranked.results
     ]

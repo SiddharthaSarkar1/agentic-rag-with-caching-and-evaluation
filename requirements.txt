@@ -12,3 +12,5 @@ langgraph-cli[inmem]>=0.4.43
 pydantic>=2.14.3
 python-dotenv>=1.2.4
 redis>=8.2.0
+deepeval>=4.3.4
+cohere>=5.21.1
