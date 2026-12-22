@@ -1,10 +1,21 @@
 services:
-  redis: 
-    image: redis:7-alpine
+  # redis: 
+  #   image: redis:7-alpine
+  #   container_name: redis
+  #   ports:
+  #     - "6379:6379"
+  #   command: ["redis-server", "--appendonly", "yes"]
+  #   volumes:
+  #     - redis-data:/data
+
+  redis:
+    # Change the image to redis-stack-server to include search and vector modules
+    image: redis/redis-stack-server:latest
     container_name: redis
     ports:
       - "6379:6379"
-    command: ["redis-server", "--appendonly", "yes"]
+    # redis-stack-server uses a different entrypoint, 
+    # so we usually don't need to override the command for basic persistence
     volumes:
       - redis-data:/data
 

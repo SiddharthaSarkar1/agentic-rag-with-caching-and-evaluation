@@ -18,3 +18,5 @@ class AgenticGraphState(TypedDict):
     repairs: int
     verified: bool
     refused: bool
+    cache_hit: bool
+    redis_response: dict

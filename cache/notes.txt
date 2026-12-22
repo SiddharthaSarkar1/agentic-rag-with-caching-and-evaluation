@@ -1,0 +1,20 @@
+redis.set() -> this is used to store single variable (only string can be stored)
+redis.hset() -> this method stores an object
+
+when you are using set you cannot update the value, tou can only delete it
+
+when you are using hset() you can update the object
+
+redis.hgetall() -> this method returns the entire object
+
+redis.hget() -> this only returns a single field
+
+redis.hdel() -> this deletes a single field
+
+redis.hexists() -> this checks if a field exists
+
+redis.hkeys() -> this returns all the fields
+
+redis.hvals() -> this returns all the values
+
+redis.hexists() -> this checks if a field exists

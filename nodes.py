@@ -22,6 +22,11 @@ from state import AgenticGraphState
 from tools import retrieve_relevant_document
 import json
 
+from cache.standard_cache import standard_cache_get, standard_cache_set
+
+# from cache.semantic_cache import semantic_cache_get, semantic_cache_set
+from cache.langchain_implementation import semantic_cache_get, semantic_cache_set
+
 
 # Reset Node
 def reset_node(state):
@@ -52,6 +57,18 @@ class ClassifyNodeSchema(BaseModel):
 
 
 def classify_node(state: AgenticGraphState):
+
+    # Check Redis Database
+    cache_response = standard_cache_get(question=state["question"])
+    # cache_response = semantic_cache_get(question=state["question"])
+    if cache_response:
+        return {
+            "cache_hit": True,
+            "redis_response": cache_response,
+            "intent": "in_scope",
+            "blog_post": "",
+        }
+
     classify_chain = ChatPromptTemplate.from_messages(
         [("system", CLASSIFY_SYSTEM), ("human", "{question}")]
     ) | llm.with_structured_output(ClassifyNodeSchema)
@@ -127,120 +144,140 @@ def tools_node(state: AgenticGraphState):
         "searches": state.get("searches", 0) + 1,
     }
 
+
 # Grade node - Critique yourself
 def format_chunks(chunks):
-    blocks=[]
-    for item in (chunks or []):
-        blocks.append(
-            f"[{item.get("blog_post","")}]"
-            f"{item.get("text","")}"
-        )
+    blocks = []
+    for item in chunks or []:
+        blocks.append(f"[{item.get("blog_post","")}]" f"{item.get("text","")}")
 
     return "\n\n".join(blocks)
 
-class GradeNodeCoverageSchema(BaseModel):
-    covered: bool=Field(description="Return True if every part of the question is supported")
-    missing: str = Field(default="", description="What is still missing if anything")
-    next_query: str = Field(default="", description="One better search query of not covered")
 
-def grade_node(state:AgenticGraphState):
-    grade_chain = ChatPromptTemplate.from_messages([
-        ("system",GRADE_SYSTEM),
-        ("human", "Question: {question} \n Chunks:\n{chunks}")
-    ]) | llm.with_structured_output(GradeNodeCoverageSchema)
-    
-    llm_response = grade_chain.invoke(
-        {"question":state["question"], "chunks":format_chunks(state["chunks"])}
+class GradeNodeCoverageSchema(BaseModel):
+    covered: bool = Field(
+        description="Return True if every part of the question is supported"
     )
-    return {
-        "coverage": llm_response.model_dump()
-    }
-    
+    missing: str = Field(default="", description="What is still missing if anything")
+    next_query: str = Field(
+        default="", description="One better search query of not covered"
+    )
+
+
+def grade_node(state: AgenticGraphState):
+    grade_chain = ChatPromptTemplate.from_messages(
+        [
+            ("system", GRADE_SYSTEM),
+            ("human", "Question: {question} \n Chunks:\n{chunks}"),
+        ]
+    ) | llm.with_structured_output(GradeNodeCoverageSchema)
+
+    llm_response = grade_chain.invoke(
+        {"question": state["question"], "chunks": format_chunks(state["chunks"])}
+    )
+    return {"coverage": llm_response.model_dump()}
+
 
 # Refine node
-def refine_node(state:AgenticGraphState):
+def refine_node(state: AgenticGraphState):
     coverage = state["coverage"]
 
     instructions = HumanMessage(
         content=(
             f"That chunks were not enough. Still missing:{coverage.get("missing")}"
             f"Search again, starting with: {coverage.get("next_query")}"
-        )   
+        )
     )
-    
-    return{
-        "messages":[instructions],
-        "attempts": state.get("attempts",0)+1,
-        "searches":0,
-        "search_done":False
+
+    return {
+        "messages": [instructions],
+        "attempts": state.get("attempts", 0) + 1,
+        "searches": 0,
+        "search_done": False,
     }
-    
+
+
 # Write answer node = The corrective section was satisfied
-def write_answer_node(state:AgenticGraphState):
-    write_answer_chain = ChatPromptTemplate.from_messages([
-        ("system", WRITE_ANSWER_SYSTEM),
-        ("human","Question: {question} \n Chunks: {chunks} {critique}")
-    ]) | llm
-    
-    critique = state.get("critique","")
+def write_answer_node(state: AgenticGraphState):
+    write_answer_chain = (
+        ChatPromptTemplate.from_messages(
+            [
+                ("system", WRITE_ANSWER_SYSTEM),
+                ("human", "Question: {question} \n Chunks: {chunks} {critique}"),
+            ]
+        )
+        | llm
+    )
+
+    critique = state.get("critique", "")
     critique_block = ""
     if critique:
-        critique_block=(f"\n\n A previous attempt was rejected by the verifier: {critique}"
-        "Fix that. Use only what the chunk says"
+        critique_block = (
+            f"\n\n A previous attempt was rejected by the verifier: {critique}"
+            "Fix that. Use only what the chunk says"
         )
-    else: 
-        critique_block=""
-    
-    llm_response = write_answer_chain.invoke({
-        "question":state["question"],
-        "chunks": format_chunks(state.get("chunks")),
-        "critique": critique_block
-    })
-    
-    return{
-        "answer": llm_response.content
-    }
-    
+    else:
+        critique_block = ""
+
+    llm_response = write_answer_chain.invoke(
+        {
+            "question": state["question"],
+            "chunks": format_chunks(state.get("chunks")),
+            "critique": critique_block,
+        }
+    )
+
+    return {"answer": llm_response.content}
+
 
 # Check answer node
 class AnswerVerificationSchema(BaseModel):
-    grounded: bool = Field(description="Return False if any claim is unsupported or credited to the wrong post")
-    abstained: bool = Field(default=False,description="True if the answer says the chunks lack the answer")
-    unsupported_claims: list[str]= Field(default_factory=list)
-    
-def check_answer_node(state:AgenticGraphState):
-    check_answer_chain = ChatPromptTemplate.from_messages([
-        ("system",CHECK_ANSWER_SYSTEM),
-        ("human", "Question: {question} \n Answer:\n{answer} \nChunks:\n{chunks}")
-    ]) | llm.with_structured_output(AnswerVerificationSchema)
-    
-    check = check_answer_chain.invoke({
-        "question":state["question"],
-        "answer": state.get("answer",""),
-        "chunks": format_chunks(state.get("chunks"))
-    })
-    
+    grounded: bool = Field(
+        description="Return False if any claim is unsupported or credited to the wrong post"
+    )
+    abstained: bool = Field(
+        default=False, description="True if the answer says the chunks lack the answer"
+    )
+    unsupported_claims: list[str] = Field(default_factory=list)
+
+
+def check_answer_node(state: AgenticGraphState):
+    check_answer_chain = ChatPromptTemplate.from_messages(
+        [
+            ("system", CHECK_ANSWER_SYSTEM),
+            ("human", "Question: {question} \n Answer:\n{answer} \nChunks:\n{chunks}"),
+        ]
+    ) | llm.with_structured_output(AnswerVerificationSchema)
+
+    check = check_answer_chain.invoke(
+        {
+            "question": state["question"],
+            "answer": state.get("answer", ""),
+            "chunks": format_chunks(state.get("chunks")),
+        }
+    )
+
     if check.grounded:
-        critique=""
+        critique = ""
+        standard_cache_set(state["question"],{"question": state["question"],"answer":state["answer"]})
+        # semantic_cache_set(
+        #     state["question"],
+        #     {"question": state["question"], "answer": state["answer"]},
+        # )
     else:
-        critique="; ".join(check.unsupported_claims)
-    return{
+        critique = "; ".join(check.unsupported_claims)
+    return {
         "verified": check.grounded,
         "refused": check.abstained,
-        "critique": critique
+        "critique": critique,
     }
-    
+
 
 # Fix answer node
-def fix_answer_node(state:AgenticGraphState):
-    return{
-        "repairs": state.get("repairs",0)+1
-    }
-    
+def fix_answer_node(state: AgenticGraphState):
+    return {"repairs": state.get("repairs", 0) + 1}
+
 
 # Give up node
-def give_up_node(state:AgenticGraphState):
-    return{
-        "answer":GIVE_UP_MESSAGE,
-        "refused": True
-    }
+def give_up_node(state: AgenticGraphState):
+    return {"answer": GIVE_UP_MESSAGE, "refused": True}

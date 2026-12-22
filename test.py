@@ -1,6 +1,6 @@
 from graph import graph
 
-config = {"configurable": {"thread_id": "user_123"}}
+config = {"configurable": {"thread_id": "user_001"}}
 
 result = graph.invoke(
     {
